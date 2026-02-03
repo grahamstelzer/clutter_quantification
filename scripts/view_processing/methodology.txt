@@ -1,0 +1,39 @@
+cuda:
+    host:
+        allocate device buffers
+        copy image + mask + color
+        zero counters
+        launch kernel
+
+    gpu:
+        thousands of threads run
+        each thread:
+            compute pixel index
+            check mask
+            compare RGB
+            atomically update shared counters
+
+
+
+
+
+original:
+
+    # create a tensor where everything is false except for where:
+    #   x,y coords in boolean mask of OBJECT is True
+    #   AND
+    #   x,y coords in boolean mask of the SCENE is False
+    # percentage calculation
+
+    occluded_mask = m_bool & (~scene_matches)
+    occluded = int(occluded_mask.sum())
+    pct = (occluded / total * 100.0)
+    occlusion_pct.append(pct)
+
+
+
+
+
+optims:
+removed second iter over all pixels for coloring
+    NOTE: removed antialiasing check

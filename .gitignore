@@ -6,3 +6,5 @@
 
 /data_collection/scene_poses.json
 /data_collection/requirements.txt
+
+__pycache__/

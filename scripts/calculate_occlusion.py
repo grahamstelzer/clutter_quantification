@@ -5,6 +5,159 @@ import csv
 from glob import glob
 from collections import defaultdict
 
+
+'''
+uncomment to swap between base and optimized
+'''
+# from view_processing.base import process_view
+from view_processing.optimized import process_view
+process_view()
+exit()
+
+
+'''
+original in-file implementation below, uncomment to completely return to original version
+'''
+# def process_view(view_key, obj_list, scene_path, threshold, out_dir, dpi, max_cols):
+#     """
+#     Process a single viewpoint:
+#       - obj_list is [(obj_id, path), ...] in bottom->top order
+#       - scene_path is the ground-truth scene image to show as overlay
+#       - returns (per_object_pcts, per_view_average, per_view_std, num_objects, figure_path, per_object_rows, view_row)
+#     """
+#     files = [p for _, p in obj_list]
+
+#     # Load RGB & masks for objects
+#     rgb_images, masks = [], []
+#     for fp in files:
+#         rgb, m = load_rgb_and_mask(fp, threshold=threshold)
+#         rgb_images.append(rgb)
+#         masks.append(m)
+
+#     # Consistency check (objects)
+#     H, W, _ = rgb_images[0].shape
+#     for i, (rgb, m) in enumerate(zip(rgb_images, masks)):
+#         if rgb.shape != (H, W, 3) or m.shape != (H, W):
+#             raise ValueError(f"All images in view {view_key} must be same size. "
+#                              f"{files[i]} has {rgb.shape}, mask {m.shape}, expected {(H, W, 3)}")
+
+#     # Load scene overlay
+#     scene_img = Image.open(scene_path).convert("RGB")
+#     scene_rgb = np.asarray(scene_img, dtype=np.uint8)
+#     if scene_rgb.shape != (H, W, 3):
+#         raise ValueError(
+#             f"Scene image size mismatch for view {view_key}. "
+#             f"Scene {os.path.basename(scene_path)} has {scene_rgb.shape}, expected {(H, W, 3)}"
+#         )
+
+#     # Determine a representative RGB color for each object image (most common non-black)
+#     obj_colors = []
+#     for rgb in rgb_images:
+#         pixels = rgb.reshape(-1, 3)
+#         mask_nonblack = np.any(pixels != 0, axis=1)
+#         if not mask_nonblack.any():
+#             # no colored pixels found (empty object image)
+#             obj_colors.append(np.array([0, 0, 0], dtype=np.uint8))
+#             continue
+#         nonblack_pixels = pixels[mask_nonblack]
+#         # sample if very large for speed
+#         if nonblack_pixels.shape[0] > 200000:
+#             idx = np.random.choice(nonblack_pixels.shape[0], 200000, replace=False)
+#             sample = nonblack_pixels[idx]
+#         else:
+#             sample = nonblack_pixels
+#         colors, counts = np.unique(sample.reshape(-1, 3), axis=0, return_counts=True)
+#         mode_color = colors[np.argmax(counts)].astype(np.uint8)
+#         obj_colors.append(mode_color)
+
+#     # Optional color tolerance for anti-aliased edges; set tol=0 for exact match
+#     tol = 0
+
+#     scene_rgb_int = scene_rgb.astype(np.int32)
+#     occlusion_pct = []
+#     for m_bool, color in zip(masks, obj_colors):
+#         total = int(m_bool.sum())
+#         if total == 0:
+#             occlusion_pct.append(0.0)
+#             continue
+
+#         if tol == 0:
+#             scene_matches = np.all(scene_rgb == color, axis=2)
+#         else:
+#             diff = scene_rgb_int - color.astype(np.int32)
+#             dist = np.sqrt((diff ** 2).sum(axis=2))
+#             scene_matches = dist <= tol
+
+#         # Occluded: pixels where object would be present (solo mask) but scene does NOT show its color
+#         occluded_mask = m_bool & (~scene_matches)
+#         occluded = int(occluded_mask.sum())
+#         pct = (occluded / total * 100.0)
+#         occlusion_pct.append(pct)
+
+#     # Sanity warning: if an object's color never appears in the scene overlay, print a warning
+#     for i, color in enumerate(obj_colors):
+#         if not np.any(np.all(scene_rgb == color, axis=2)):
+#             print(f"[warn] object file {os.path.basename(files[i])}: color {color.tolist()} not present in scene overlay — check naming/UID consistency.")
+
+#     # compute per-view std
+#     view_avg = float(np.mean(occlusion_pct)) if occlusion_pct else 0.0
+#     view_std = float(np.std(occlusion_pct)) if occlusion_pct else 0.0
+
+#     # Output figure path
+#     th, ph = view_key
+#     out_name = f"theta{th}_phi{ph}_occlusion.png"
+#     fig_path = os.path.join(out_dir, out_name)
+
+#     # Report figure (overlay = SCENE)
+#     make_report_figure(
+#         rgb_images=rgb_images,
+#         filenames=files,
+#         occlusion_pct=occlusion_pct,
+#         scene_overlay_rgb=scene_rgb,
+#         out_path=fig_path,
+#         dpi=dpi,
+#         max_cols=max_cols
+#     )
+
+#     # Per-view summary
+#     # print(f"[view theta{th}_phi{ph}] Saved report: {fig_path}")
+#     per_object_rows = []
+#     for i, (fp, pct) in enumerate(zip(files, occlusion_pct), start=1):
+#         base = os.path.basename(fp)
+#         m = OBJ_RE.match(base)
+#         obj_id = int(m.group(3)) if m else None
+#         # print(f"  [{i:02d}] {base}  occlusion={pct:6.2f}%")
+#         per_object_rows.append({
+#             "level": "object",
+#             "theta": int(th),
+#             "phi": int(ph),
+#             "obj_id": obj_id,
+#             "filename": base,
+#             "occlusion_pct": round(pct, 6),
+#             "view_avg_pct": round(view_avg, 6),
+#             "view_std_pct": round(view_std, 6),
+#             "figure_path": fig_path
+#         })
+#     # print(f"  View average occlusion: {view_avg:.2f}%  std: {view_std:.2f}%\n")
+
+#     view_row = {
+#         "level": "view",
+#         "theta": int(th),
+#         "phi": int(ph),
+#         "obj_id": "",
+#         "filename": "",
+#         "occlusion_pct": "",
+#         "view_avg_pct": round(view_avg, 6),
+#         "view_std_pct": round(view_std, 6),
+#         "figure_path": fig_path
+#     }
+
+#     return occlusion_pct, view_avg, view_std, len(occlusion_pct), fig_path, per_object_rows, view_row
+
+
+
+
+
 import numpy as np
 from PIL import Image
 import matplotlib.pyplot as plt
@@ -170,141 +323,7 @@ def make_report_figure(rgb_images, filenames, occlusion_pct, scene_overlay_rgb,
     fig.savefig(out_path, bbox_inches="tight")
     plt.close(fig)
 
-def process_view(view_key, obj_list, scene_path, threshold, out_dir, dpi, max_cols):
-    """
-    Process a single viewpoint:
-      - obj_list is [(obj_id, path), ...] in bottom->top order
-      - scene_path is the ground-truth scene image to show as overlay
-      - returns (per_object_pcts, per_view_average, per_view_std, num_objects, figure_path, per_object_rows, view_row)
-    """
-    files = [p for _, p in obj_list]
 
-    # Load RGB & masks for objects
-    rgb_images, masks = [], []
-    for fp in files:
-        rgb, m = load_rgb_and_mask(fp, threshold=threshold)
-        rgb_images.append(rgb)
-        masks.append(m)
-
-    # Consistency check (objects)
-    H, W, _ = rgb_images[0].shape
-    for i, (rgb, m) in enumerate(zip(rgb_images, masks)):
-        if rgb.shape != (H, W, 3) or m.shape != (H, W):
-            raise ValueError(f"All images in view {view_key} must be same size. "
-                             f"{files[i]} has {rgb.shape}, mask {m.shape}, expected {(H, W, 3)}")
-
-    # Load scene overlay
-    scene_img = Image.open(scene_path).convert("RGB")
-    scene_rgb = np.asarray(scene_img, dtype=np.uint8)
-    if scene_rgb.shape != (H, W, 3):
-        raise ValueError(
-            f"Scene image size mismatch for view {view_key}. "
-            f"Scene {os.path.basename(scene_path)} has {scene_rgb.shape}, expected {(H, W, 3)}"
-        )
-
-    # Determine a representative RGB color for each object image (most common non-black)
-    obj_colors = []
-    for rgb in rgb_images:
-        pixels = rgb.reshape(-1, 3)
-        mask_nonblack = np.any(pixels != 0, axis=1)
-        if not mask_nonblack.any():
-            # no colored pixels found (empty object image)
-            obj_colors.append(np.array([0, 0, 0], dtype=np.uint8))
-            continue
-        nonblack_pixels = pixels[mask_nonblack]
-        # sample if very large for speed
-        if nonblack_pixels.shape[0] > 200000:
-            idx = np.random.choice(nonblack_pixels.shape[0], 200000, replace=False)
-            sample = nonblack_pixels[idx]
-        else:
-            sample = nonblack_pixels
-        colors, counts = np.unique(sample.reshape(-1, 3), axis=0, return_counts=True)
-        mode_color = colors[np.argmax(counts)].astype(np.uint8)
-        obj_colors.append(mode_color)
-
-    # Optional color tolerance for anti-aliased edges; set tol=0 for exact match
-    tol = 0
-
-    scene_rgb_int = scene_rgb.astype(np.int32)
-    occlusion_pct = []
-    for m_bool, color in zip(masks, obj_colors):
-        total = int(m_bool.sum())
-        if total == 0:
-            occlusion_pct.append(0.0)
-            continue
-
-        if tol == 0:
-            scene_matches = np.all(scene_rgb == color, axis=2)
-        else:
-            diff = scene_rgb_int - color.astype(np.int32)
-            dist = np.sqrt((diff ** 2).sum(axis=2))
-            scene_matches = dist <= tol
-
-        # Occluded: pixels where object would be present (solo mask) but scene does NOT show its color
-        occluded_mask = m_bool & (~scene_matches)
-        occluded = int(occluded_mask.sum())
-        pct = (occluded / total * 100.0)
-        occlusion_pct.append(pct)
-
-    # Sanity warning: if an object's color never appears in the scene overlay, print a warning
-    for i, color in enumerate(obj_colors):
-        if not np.any(np.all(scene_rgb == color, axis=2)):
-            print(f"[warn] object file {os.path.basename(files[i])}: color {color.tolist()} not present in scene overlay — check naming/UID consistency.")
-
-    # compute per-view std
-    view_avg = float(np.mean(occlusion_pct)) if occlusion_pct else 0.0
-    view_std = float(np.std(occlusion_pct)) if occlusion_pct else 0.0
-
-    # Output figure path
-    th, ph = view_key
-    out_name = f"theta{th}_phi{ph}_occlusion.png"
-    fig_path = os.path.join(out_dir, out_name)
-
-    # Report figure (overlay = SCENE)
-    make_report_figure(
-        rgb_images=rgb_images,
-        filenames=files,
-        occlusion_pct=occlusion_pct,
-        scene_overlay_rgb=scene_rgb,
-        out_path=fig_path,
-        dpi=dpi,
-        max_cols=max_cols
-    )
-
-    # Per-view summary
-    # print(f"[view theta{th}_phi{ph}] Saved report: {fig_path}")
-    per_object_rows = []
-    for i, (fp, pct) in enumerate(zip(files, occlusion_pct), start=1):
-        base = os.path.basename(fp)
-        m = OBJ_RE.match(base)
-        obj_id = int(m.group(3)) if m else None
-        # print(f"  [{i:02d}] {base}  occlusion={pct:6.2f}%")
-        per_object_rows.append({
-            "level": "object",
-            "theta": int(th),
-            "phi": int(ph),
-            "obj_id": obj_id,
-            "filename": base,
-            "occlusion_pct": round(pct, 6),
-            "view_avg_pct": round(view_avg, 6),
-            "view_std_pct": round(view_std, 6),
-            "figure_path": fig_path
-        })
-    # print(f"  View average occlusion: {view_avg:.2f}%  std: {view_std:.2f}%\n")
-
-    view_row = {
-        "level": "view",
-        "theta": int(th),
-        "phi": int(ph),
-        "obj_id": "",
-        "filename": "",
-        "occlusion_pct": "",
-        "view_avg_pct": round(view_avg, 6),
-        "view_std_pct": round(view_std, 6),
-        "figure_path": fig_path
-    }
-
-    return occlusion_pct, view_avg, view_std, len(occlusion_pct), fig_path, per_object_rows, view_row
 
 def resolve_scene_root(dataset_name: str) -> str:
     # Case 1: dataset_name is already a path
@@ -459,6 +478,10 @@ def main():
             print(f"[error] failed to write per-object CSV {per_object_csv_path}: {e}")
     else:
         print("[info] No per-object rows to write to per_object_occlusion.csv")
+
+
+
+
 
 if __name__ == "__main__":
     main()
